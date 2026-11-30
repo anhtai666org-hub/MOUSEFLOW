@@ -1,13 +1,11 @@
 package dev.mouseflow.host
 
 import android.app.Activity
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothHidDevice
-import android.bluetooth.BluetoothHidDeviceAppSdpSettings
-import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -16,63 +14,23 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
-import java.util.concurrent.Executor
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private var hid: BluetoothHidDevice? = null
-    private var target: BluetoothDevice? = null
+    companion object { private const val PORT = 24816 }
+
     private lateinit var status: TextView
-    private lateinit var addressInput: EditText
     private lateinit var captureArea: TextView
-    private var sharing = false
-    private val mainExecutor = Executor { command -> runOnUiThread(command) }
-
-    private val callback = object : BluetoothHidDevice.Callback() {
-        override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
-            runOnUiThread {
-                status.text = if (registered) "HID đã đăng ký. Hãy ghép đôi điện thoại trong Bluetooth." else "HID chưa đăng ký."
-            }
-        }
-
-        override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
-            runOnUiThread {
-                status.text = when (state) {
-                    BluetoothProfile.STATE_CONNECTED -> "Đã kết nối HID: ${device.address}"
-                    BluetoothProfile.STATE_CONNECTING -> "Đang kết nối HID..."
-                    BluetoothProfile.STATE_DISCONNECTED -> "Đã ngắt kết nối HID."
-                    else -> "Trạng thái Bluetooth: $state"
-                }
-            }
-        }
-    }
-
-    private val profileListener = object : BluetoothProfile.ServiceListener {
-        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-            if (profile != BluetoothProfile.HID_DEVICE) return
-            hid = proxy as BluetoothHidDevice
-            val descriptor = byteArrayOf(
-                0x05, 0x01, 0x09, 0x02, 0xA1.toByte(), 0x01, 0x09, 0x01,
-                0xA1.toByte(), 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x03,
-                0x15, 0x00, 0x25, 0x01, 0x95.toByte(), 0x03, 0x75, 0x01,
-                0x81.toByte(), 0x02, 0x95.toByte(), 0x01, 0x75, 0x05,
-                0x81.toByte(), 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31,
-                0x09, 0x38, 0x15, 0x81.toByte(), 0x25, 0x7F, 0x75, 0x08,
-                0x95.toByte(), 0x03, 0x81.toByte(), 0x06, 0xC0.toByte(), 0xC0.toByte()
-            )
-            val settings = BluetoothHidDeviceAppSdpSettings(
-                "MOUSEFLOW", "Cross-device mouse bridge", "MOUSEFLOW",
-                BluetoothHidDevice.SUBCLASS1_COMBO, descriptor
-            )
-            val accepted = hid?.registerApp(settings, null, null, mainExecutor, callback) ?: false
-            status.text = if (accepted) "Đang đăng ký Bluetooth HID..." else "Firmware không nhận đăng ký HID."
-        }
-
-        override fun onServiceDisconnected(profile: Int) {
-            hid = null
-            status.text = "Bluetooth HID đã ngắt."
-        }
-    }
+    private lateinit var ipText: TextView
+    @Volatile private var sharing = false
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var client: Socket? = null
+    @Volatile private var writer: PrintWriter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,52 +42,59 @@ class MainActivity : Activity() {
             setPadding(24, 20, 24, 20)
         }
         status = TextView(this).apply {
-            text = "MOUSEFLOW HOST 0.1.0\nĐang kiểm tra Bluetooth..."
+            text = "MOUSEFLOW HOST 0.2.0\nSẵn sàng."
             textSize = 18f
             gravity = Gravity.CENTER
         }
-        addressInput = EditText(this).apply {
-            hint = "Địa chỉ Bluetooth của điện thoại"
-            setSingleLine(true)
+        ipText = TextView(this).apply {
+            text = "IP TV Box: ${localIpAddress()}\nCổng: $PORT"
+            textSize = 16f
+            gravity = Gravity.CENTER
         }
-        val connectButton = Button(this).apply {
-            text = "Kết nối điện thoại đã ghép đôi"
-            setOnClickListener { connectTarget() }
+        val serverButton = Button(this).apply {
+            text = "BẬT KẾT NỐI WI-FI"
+            setOnClickListener { startServer() }
         }
         val shareButton = Button(this).apply {
-            text = "Bật / tắt chuyển chuột"
+            text = "BẮT ĐẦU CHUYỂN CHUỘT"
             setOnClickListener {
-                sharing = !sharing
-                if (sharing) {
-                    captureArea.requestPointerCapture()
-                    status.text = "ĐANG CHIA SẺ: di chuyển chuột trong vùng thử nghiệm."
+                if (client?.isConnected != true) {
+                    status.text = "Chưa có điện thoại kết nối. Hãy kết nối Client trước."
                 } else {
-                    captureArea.releasePointerCapture()
-                    status.text = "Đã tắt chia sẻ chuột."
+                    sharing = !sharing
+                    if (sharing) {
+                        captureArea.requestPointerCapture()
+                        text = "DỪNG CHUYỂN CHUỘT"
+                        status.text = "Đang chuyển chuột sang điện thoại. Đưa con trỏ về mép trái điện thoại để quay lại."
+                    } else {
+                        captureArea.releasePointerCapture()
+                        text = "BẮT ĐẦU CHUYỂN CHUỘT"
+                        status.text = "Đã dừng chuyển chuột."
+                    }
                 }
             }
         }
         captureArea = TextView(this).apply {
-            text = "VÙNG THỬ CHUỘT\nBật chia sẻ rồi di chuyển chuột tại đây."
-            textSize = 16f
+            text = "VÙNG ĐIỀU KHIỂN TV BOX\n\nKhi bật chuyển chuột, rê chuột trong vùng này để điều khiển điện thoại. Ứng dụng cần đang mở trên TV Box."
+            textSize = 17f
             gravity = Gravity.CENTER
+            setPadding(18, 18, 18, 18)
             setBackgroundColor(0xFFE4EAF2.toInt())
             isFocusable = true
             setOnCapturedPointerListener { _, event ->
                 if (sharing) {
                     when (event.action) {
                         MotionEvent.ACTION_MOVE -> {
-                            val dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).toInt()
-                            val dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).toInt()
-                            val wheel = event.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt()
-                            sendMouseReport(event.buttonState, dx, dy, wheel)
+                            val dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
+                            val dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
+                            if (dx != 0f || dy != 0f) sendPacket("M|$dx|$dy")
                         }
-                        MotionEvent.ACTION_BUTTON_PRESS,
-                        MotionEvent.ACTION_BUTTON_RELEASE,
+                        MotionEvent.ACTION_BUTTON_PRESS -> {
+                            if (event.buttonState and MotionEvent.BUTTON_PRIMARY != 0) sendPacket("C")
+                        }
                         MotionEvent.ACTION_SCROLL -> {
-                            val wheel = if (event.action == MotionEvent.ACTION_SCROLL)
-                                event.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt() else 0
-                            sendMouseReport(event.buttonState, 0, 0, wheel)
+                            val wheel = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                            if (wheel != 0f) sendPacket("S|$wheel")
                         }
                     }
                 }
@@ -137,59 +102,88 @@ class MainActivity : Activity() {
             }
         }
         root.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(addressInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(connectButton)
+        root.addView(ipText)
+        root.addView(serverButton)
         root.addView(shareButton)
         root.addView(captureArea, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+    }
 
-        val adapter = BluetoothAdapter.getDefaultAdapter()
-        if (adapter == null) {
-            status.text = "Thiết bị không có Bluetooth."
-        } else {
-            adapter.getProfileProxy(this, profileListener, BluetoothProfile.HID_DEVICE)
+    private fun localIpAddress(): String {
+        return try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val ip = wifi.connectionInfo.ipAddress
+            if (ip == 0) "Chưa có Wi-Fi" else
+                (ip and 0xff).toString() + "." +
+                (ip shr 8 and 0xff) + "." +
+                (ip shr 16 and 0xff) + "." +
+                (ip shr 24 and 0xff)
+        } catch (_: Exception) { "Không xác định" }
+    }
+
+    private fun startServer() {
+        if (server != null) {
+            status.text = "Máy chủ Wi-Fi đang chạy tại ${localIpAddress()}:$PORT"
+            return
+        }
+        thread(name = "MouseFlowServer") {
+            try {
+                val socketServer = ServerSocket(PORT)
+                server = socketServer
+                runOnUiThread { status.text = "Đang chờ điện thoại tại ${localIpAddress()}:$PORT" }
+                while (!socketServer.isClosed) {
+                    val socket = socketServer.accept()
+                    client?.close()
+                    client = socket
+                    writer = PrintWriter(socket.getOutputStream(), true)
+                    runOnUiThread { status.text = "Điện thoại đã kết nối: ${socket.inetAddress.hostAddress}" }
+                    try {
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line == "RETURN") {
+                                runOnUiThread {
+                                    sharing = false
+                                    captureArea.releasePointerCapture()
+                                    status.text = "Điện thoại đã trả quyền điều khiển về TV Box."
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        writer = null
+                        client = null
+                        runOnUiThread {
+                            sharing = false
+                            captureArea.releasePointerCapture()
+                            status.text = "Điện thoại đã ngắt kết nối."
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Lỗi máy chủ: ${e.message}" }
+            }
         }
     }
 
-    private fun connectTarget() {
-        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
-        val address = addressInput.text.toString().trim()
-        try {
-            target = adapter.getRemoteDevice(address)
-            val accepted = target?.let { hid?.connect(it) } ?: false
-            status.text = if (accepted) "Đã gửi yêu cầu kết nối tới $address" else "Không kết nối được. Kiểm tra ghép đôi và hỗ trợ HID."
-        } catch (_: IllegalArgumentException) {
-            Toast.makeText(this, "Địa chỉ Bluetooth không hợp lệ.", Toast.LENGTH_SHORT).show()
-        } catch (_: SecurityException) {
-            status.text = "Thiếu quyền Bluetooth."
-        }
+    private fun sendPacket(packet: String) {
+        try { synchronized(this) { writer?.println(packet) } } catch (_: Exception) { }
     }
 
-    private fun sendMouseReport(buttonState: Int, dx: Int, dy: Int, wheel: Int) {
-        val device = target ?: return
-        val service = hid ?: return
-        val buttons = (if (buttonState and MotionEvent.BUTTON_PRIMARY != 0) 1 else 0) or
-            (if (buttonState and MotionEvent.BUTTON_SECONDARY != 0) 2 else 0) or
-            (if (buttonState and MotionEvent.BUTTON_TERTIARY != 0) 4 else 0)
-        val report = byteArrayOf(
-            buttons.toByte(), dx.coerceIn(-127, 127).toByte(),
-            dy.coerceIn(-127, 127).toByte(), wheel.coerceIn(-127, 127).toByte()
-        )
-        try {
-            service.sendReport(device, 0, report)
-        } catch (_: SecurityException) {
-            runOnUiThread { status.text = "Không có quyền gửi báo cáo HID." }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && sharing) {
+            sharing = false
+            captureArea.releasePointerCapture()
+            status.text = "Đã dừng chuyển chuột."
+            return true
         }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {
-        try {
-            hid?.unregisterApp()
-            val adapter = BluetoothAdapter.getDefaultAdapter()
-            val profile = hid
-            if (adapter != null && profile != null) adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, profile)
-        } catch (_: Exception) {
-        }
+        sharing = false
+        try { client?.close() } catch (_: Exception) { }
+        try { server?.close() } catch (_: Exception) { }
         super.onDestroy()
     }
 }
