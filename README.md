@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="..." alt="Mika" width="88" />
+<img src="1796026607131.png" alt="MOUSEFLOW BETA" width="88" />
 
 # MOUSEFLOW
 
