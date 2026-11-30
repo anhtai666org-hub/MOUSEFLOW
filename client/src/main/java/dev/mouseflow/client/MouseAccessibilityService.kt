@@ -79,7 +79,6 @@ class MouseAccessibilityService : AccessibilityService() {
         px = (px + dx).coerceIn(0f, (metrics.widthPixels - 34).toFloat())
         py = (py + dy).coerceIn(0f, (metrics.heightPixels - 34).toFloat())
         if (px <= 1f && !returned) {
-            returned = true
             returnToHost()
             return
         }
