@@ -192,8 +192,20 @@ class HostMouseCaptureService : AccessibilityService() {
 
     private inner class CaptureView : View(this@HostMouseCaptureService) {
         init { isFocusable = false; isClickable = false }
-        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        // Mouse hover events are dispatched through onHoverEvent on Android Views.
+        // Handling them here is essential for the bottom-edge handoff trigger.
+        override fun onHoverEvent(event: MotionEvent): Boolean {
             if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                onMouseEvent(event)
+                return true
+            }
+            return super.onHoverEvent(event)
+        }
+
+        // Keep generic motion handling for wheel/scroll and device-specific mouse events.
+        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+            if (event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+                event.actionMasked == MotionEvent.ACTION_SCROLL) {
                 onMouseEvent(event)
                 return true
             }
