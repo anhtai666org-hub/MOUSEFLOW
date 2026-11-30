@@ -51,12 +51,17 @@ class MouseAccessibilityService : AccessibilityService() {
             x = px.roundToInt()
             y = py.roundToInt()
         }
+        pointer?.visibility = View.INVISIBLE
         try { windowManager.addView(pointer, params) } catch (_: Exception) { }
     }
 
     fun processPacket(packet: String) {
         handler.post {
             when {
+                packet == "HANDOFF" -> {
+                    returned = false
+                    pointer?.visibility = View.VISIBLE
+                }
                 packet.startsWith("M|") -> {
                     val parts = packet.split("|")
                     if (parts.size >= 3) {
@@ -65,7 +70,11 @@ class MouseAccessibilityService : AccessibilityService() {
                         movePointer(dx, dy)
                     }
                 }
-                packet == "C" -> clickAtPointer()
+                packet == "C" -> clickAtPointer(1)
+                packet.startsWith("B|") -> {
+                    val button = packet.substringAfter("|").toIntOrNull() ?: 1
+                    clickAtPointer(button)
+                }
                 packet.startsWith("S|") -> {
                     val amount = packet.substringAfter("|").toFloatOrNull() ?: 0f
                     scrollAtPointer(amount)
@@ -78,20 +87,21 @@ class MouseAccessibilityService : AccessibilityService() {
         val metrics = resources.displayMetrics
         px = (px + dx).coerceIn(0f, (metrics.widthPixels - 34).toFloat())
         py = (py + dy).coerceIn(0f, (metrics.heightPixels - 34).toFloat())
-        if (px <= 1f && !returned) {
+        if (py <= 1f && !returned) {
             returnToHost()
             return
         }
-        if (px > 40f) returned = false
+        if (py > 40f) returned = false
         params.x = px.roundToInt()
         params.y = py.roundToInt()
         try { pointer?.let { windowManager.updateViewLayout(it, params) } } catch (_: Exception) { }
     }
 
-    private fun clickAtPointer() {
+    private fun clickAtPointer(button: Int) {
         val path = Path().apply { moveTo(px + 17f, py + 17f) }
+        val duration = if (button == 2) 650L else 70L
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 70))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
             .build()
         dispatchGesture(gesture, null, null)
     }
@@ -112,8 +122,9 @@ class MouseAccessibilityService : AccessibilityService() {
         returned = true
         ClientConnection.send("RETURN")
         handler.post {
-            px = resources.displayMetrics.widthPixels - 45f
-            params.x = px.roundToInt()
+            pointer?.visibility = View.INVISIBLE
+            py = resources.displayMetrics.heightPixels / 2f
+            params.y = py.roundToInt()
             try { pointer?.let { windowManager.updateViewLayout(it, params) } } catch (_: Exception) { }
         }
     }
