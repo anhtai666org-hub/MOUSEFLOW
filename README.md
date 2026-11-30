@@ -1,3 +1,7 @@
+<div align="center">
+
+<img src="..." alt="Mika" width="88" />
+
 # MOUSEFLOW
 
 Cross-device mouse sharing prototype for an Android TV Box and Android phone over the same Wi-Fi network.
