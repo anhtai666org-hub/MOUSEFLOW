@@ -63,6 +63,7 @@ class MainActivity : Activity() {
                 } else {
                     sharing = !sharing
                     if (sharing) {
+                        captureArea.requestFocus()
                         captureArea.requestPointerCapture()
                         text = "DỪNG CHUYỂN CHUỘT"
                         status.text = "Đang chuyển chuột sang điện thoại. Đưa con trỏ về mép trái điện thoại để quay lại."
