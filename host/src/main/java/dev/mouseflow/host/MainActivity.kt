@@ -90,7 +90,7 @@ class MainActivity : Activity() {
         }
         addressInput = EditText(this).apply {
             hint = "Địa chỉ Bluetooth của điện thoại"
-            singleLine = true
+            setSingleLine(true)
         }
         val connectButton = Button(this).apply {
             text = "Kết nối điện thoại đã ghép đôi"
