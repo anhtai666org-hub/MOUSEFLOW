@@ -61,16 +61,19 @@ class MainActivity : Activity() {
                 if (client?.isConnected != true) {
                     status.text = "Chưa có điện thoại kết nối. Hãy kết nối Client trước."
                 } else {
-                    sharing = !sharing
-                    if (sharing) {
-                        captureArea.requestFocus()
-                        captureArea.requestPointerCapture()
+                    if (!sharing) {
+                        if (!HostMouseCaptureService.beginSharing()) {
+                            status.text = "Chưa bật quyền Trợ năng MOUSEFLOW Host. Hãy mở Cài đặt Trợ năng và bật dịch vụ trước."
+                            return@setOnClickListener
+                        }
+                        sharing = true
                         text = "DỪNG CHUYỂN CHUỘT"
-                        status.text = "Đang chuyển chuột sang điện thoại. Đưa con trỏ về mép trái điện thoại để quay lại."
+                        status.text = "Đã bật bắt chuột toàn màn hình. Đưa chuột xuống mép dưới TV để chuyển sang điện thoại."
                     } else {
-                        captureArea.releasePointerCapture()
+                        sharing = false
+                        HostMouseCaptureService.endSharing()
                         text = "BẮT ĐẦU CHUYỂN CHUỘT"
-                        status.text = "Đã dừng chuyển chuột."
+                        status.text = "Đã dừng chia sẻ chuột."
                     }
                 }
             }
@@ -137,22 +140,23 @@ class MainActivity : Activity() {
                     client?.close()
                     client = socket
                     writer = PrintWriter(socket.getOutputStream(), true)
+                    HostMouseCaptureService.attachOutput(writer)
                     runOnUiThread { status.text = "Điện thoại đã kết nối: ${socket.inetAddress.hostAddress}" }
                     try {
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
                         while (true) {
                             val line = reader.readLine() ?: break
                             if (line == "RETURN") {
+                                HostMouseCaptureService.hostReturned()
                                 runOnUiThread {
-                                    sharing = false
-                                    captureArea.releasePointerCapture()
-                                    status.text = "Điện thoại đã trả quyền điều khiển về TV Box."
+                                    status.text = "Điện thoại đã trả quyền điều khiển về TV Box. Đưa chuột xuống mép dưới để chuyển lại."
                                 }
                             }
                         }
                     } catch (_: Exception) {
                     } finally {
                         writer = null
+                        HostMouseCaptureService.attachOutput(null)
                         client = null
                         runOnUiThread {
                             sharing = false
@@ -174,7 +178,7 @@ class MainActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && sharing) {
             sharing = false
-            captureArea.releasePointerCapture()
+            HostMouseCaptureService.endSharing()
             status.text = "Đã dừng chuyển chuột."
             return true
         }
@@ -183,6 +187,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         sharing = false
+        HostMouseCaptureService.endSharing()
         try { client?.close() } catch (_: Exception) { }
         try { server?.close() } catch (_: Exception) { }
         super.onDestroy()
