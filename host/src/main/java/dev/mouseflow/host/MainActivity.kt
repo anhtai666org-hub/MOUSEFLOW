@@ -116,11 +116,22 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFE4EAF2.toInt())
             isFocusable = true
             setOnCapturedPointerListener { _, event ->
-                if (sharing && event.action == MotionEvent.ACTION_MOVE) {
-                    val dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).toInt()
-                    val dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).toInt()
-                    val wheel = event.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt()
-                    sendMouseReport(event.buttonState, dx, dy, wheel)
+                if (sharing) {
+                    when (event.action) {
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X).toInt()
+                            val dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).toInt()
+                            val wheel = event.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt()
+                            sendMouseReport(event.buttonState, dx, dy, wheel)
+                        }
+                        MotionEvent.ACTION_BUTTON_PRESS,
+                        MotionEvent.ACTION_BUTTON_RELEASE,
+                        MotionEvent.ACTION_SCROLL -> {
+                            val wheel = if (event.action == MotionEvent.ACTION_SCROLL)
+                                event.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt() else 0
+                            sendMouseReport(event.buttonState, 0, 0, wheel)
+                        }
+                    }
                 }
                 true
             }
