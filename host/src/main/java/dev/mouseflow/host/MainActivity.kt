@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -50,6 +51,10 @@ class MainActivity : Activity() {
             text = "IP TV Box: ${localIpAddress()}\nCổng: $PORT"
             textSize = 16f
             gravity = Gravity.CENTER
+        }
+        val accessibilityButton = Button(this).apply {
+            text = "MỞ CÀI ĐẶT TRỢ NĂNG"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
         val serverButton = Button(this).apply {
             text = "BẬT KẾT NỐI WI-FI"
@@ -107,6 +112,7 @@ class MainActivity : Activity() {
         }
         root.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(ipText)
+        root.addView(accessibilityButton)
         root.addView(serverButton)
         root.addView(shareButton)
         root.addView(captureArea, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
