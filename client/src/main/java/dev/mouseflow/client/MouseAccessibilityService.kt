@@ -99,11 +99,16 @@ class MouseAccessibilityService : AccessibilityService() {
 
     private fun clickAtPointer(button: Int) {
         val path = Path().apply { moveTo(px + 17f, py + 17f) }
-        val duration = if (button == 2) 650L else 70L
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
-            .build()
-        dispatchGesture(gesture, null, null)
+        val builder = GestureDescription.Builder()
+        when (button) {
+            2 -> builder.addStroke(GestureDescription.StrokeDescription(path, 0, 650))
+            3 -> {
+                builder.addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+                builder.addStroke(GestureDescription.StrokeDescription(path, 120, 180))
+            }
+            else -> builder.addStroke(GestureDescription.StrokeDescription(path, 0, 70))
+        }
+        dispatchGesture(builder.build(), null, null)
     }
 
     private fun scrollAtPointer(amount: Float) {
