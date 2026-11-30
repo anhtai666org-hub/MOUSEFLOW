@@ -28,6 +28,7 @@ class HostMouseCaptureService : AccessibilityService() {
         fun beginSharing(): Boolean = instance?.enableCapture() ?: false
         fun endSharing() { instance?.disableCapture() }
         fun hostReturned() { instance?.phoneActive = false }
+        fun attachOutput(writer: PrintWriter?) { instance?.output = writer }
     }
 
     private val main = Handler(Looper.getMainLooper())
